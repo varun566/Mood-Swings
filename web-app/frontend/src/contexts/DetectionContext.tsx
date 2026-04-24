@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import { useFaceDetection } from '@/hooks/useFaceDetection'
 import { useCamera2 } from './CameraContext'
 import { useSettings } from './SettingsContext'
-import type { DetectionResult, TimelinePoint, HistoryEntry } from '@/types'
+import type { DetectionResult, TimelinePoint, HistoryEntry, BlinkCounts } from '@/types'
 
 interface DetectionContextValue {
   modelsLoaded: boolean
@@ -22,6 +22,10 @@ interface DetectionContextValue {
   fps: number
   latency: number
   detectionCadenceMs: number
+  blinkCounts: BlinkCounts
+  blinkRatePerMin: number
+  drowsinessScore: number
+  isDrowsy: boolean
   startDetection: () => void
   stopDetection: () => void
   resetSession: () => void

@@ -9,7 +9,7 @@ import {
   getCssVar,
 } from '@/constants'
 import { useSettings } from '@/contexts/SettingsContext'
-import type { TimelinePoint } from '@/types'
+import type { BlinkCounts, TimelinePoint } from '@/types'
 
 interface AnalyticsPanelProps {
   sessionStart: number | null
@@ -18,6 +18,10 @@ interface AnalyticsPanelProps {
   emotionCounts: Record<string, number>
   timelineData: TimelinePoint[]
   isDetecting: boolean
+  blinkCounts: BlinkCounts
+  blinkRatePerMin: number
+  drowsinessScore: number
+  isDrowsy: boolean
 }
 
 function formatTime(ms: number): string {
@@ -49,6 +53,10 @@ export function AnalyticsPanel({
   emotionCounts,
   timelineData,
   isDetecting,
+  blinkCounts,
+  blinkRatePerMin,
+  drowsinessScore,
+  isDrowsy,
 }: AnalyticsPanelProps) {
   const { settings } = useSettings()
 
@@ -88,6 +96,15 @@ export function AnalyticsPanel({
     if (timelineData.length === 0) return 0
     return Math.max(...timelineData.map((point) => point.confidence))
   }, [timelineData])
+
+  const emotionSwitchRatePerMin = useMemo(() => {
+    if (timelineData.length < 2 || elapsed <= 0) return 0
+    let transitions = 0
+    for (let i = 1; i < timelineData.length; i += 1) {
+      if (timelineData[i].emotion !== timelineData[i - 1].emotion) transitions += 1
+    }
+    return transitions / Math.max(elapsed / 60000, 1 / 60)
+  }, [elapsed, timelineData])
 
   const timelineChartData: ChartData<'line'> = useMemo(() => {
     const recent = timelineData.slice(-60)
@@ -272,6 +289,10 @@ export function AnalyticsPanel({
       `Dominant emotion: ${dominantLabel}${dominantData ? ` (${dominantData.percent.toFixed(1)}%)` : ''}`,
       `Average confidence: ${Math.round(avgConfidence * 100)}%`,
       `Peak confidence: ${Math.round(peakConfidence * 100)}%`,
+      `Blink events: ${blinkCounts.total} (left ${blinkCounts.left}, right ${blinkCounts.right}, both ${blinkCounts.both})`,
+      `Blink rate: ${blinkRatePerMin.toFixed(1)}/min`,
+      `Drowsiness score: ${Math.round(drowsinessScore * 100)}% (${isDrowsy ? 'HIGH' : 'normal'})`,
+      `Emotion switch rate: ${emotionSwitchRatePerMin.toFixed(1)}/min`,
       '',
       'Emotion breakdown:',
       ...ALL_EMOTIONS.map((emotion) => {
@@ -280,7 +301,7 @@ export function AnalyticsPanel({
         return `- ${EMOTION_LABELS[emotion]}: ${count} (${percent}%)`
       }),
     ].join('\n')
-  }, [avgConfidence, dominantData, elapsed, emotionCounts, peakConfidence, sessionStart, totalDetections])
+  }, [avgConfidence, blinkCounts, blinkRatePerMin, dominantData, drowsinessScore, elapsed, emotionCounts, emotionSwitchRatePerMin, isDrowsy, peakConfidence, sessionStart, totalDetections])
 
   return (
     <div className="flex flex-col gap-4">
@@ -320,6 +341,45 @@ export function AnalyticsPanel({
               {dominantData.percent.toFixed(1)}% of detections
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Row 1b: Blink + alert metrics */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Blink Rate
+          </span>
+          <div className="text-[24px] font-semibold font-mono tracking-tight mt-2 text-text-primary">
+            {blinkRatePerMin.toFixed(1)}/min
+          </div>
+        </div>
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Blink Events
+          </span>
+          <div className="text-[24px] font-semibold font-mono tracking-tight mt-2 text-text-primary">
+            {blinkCounts.total}
+          </div>
+          <div className="text-[11px] text-text-muted font-mono mt-1">
+            L {blinkCounts.left} • R {blinkCounts.right} • B {blinkCounts.both}
+          </div>
+        </div>
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Drowsiness
+          </span>
+          <div className={`text-[24px] font-semibold font-mono tracking-tight mt-2 ${isDrowsy ? 'text-amber-400' : 'text-text-primary'}`}>
+            {Math.round(drowsinessScore * 100)}%
+          </div>
+        </div>
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Switch Rate
+          </span>
+          <div className="text-[24px] font-semibold font-mono tracking-tight mt-2 text-text-primary">
+            {emotionSwitchRatePerMin.toFixed(1)}/min
+          </div>
         </div>
       </div>
 
@@ -367,7 +427,7 @@ export function AnalyticsPanel({
               {dominantData ? EMOTION_LABELS[dominantData.emotion as keyof typeof EMOTION_LABELS] : 'No dominant emotion yet'}
             </div>
             <div className="mt-1 text-[13px] text-text-secondary font-mono">
-              Avg confidence {Math.round(avgConfidence * 100)}% • Peak {Math.round(peakConfidence * 100)}%
+              Avg confidence {Math.round(avgConfidence * 100)}% • Peak {Math.round(peakConfidence * 100)}% • Blink {blinkRatePerMin.toFixed(1)}/min
             </div>
           </div>
           <button

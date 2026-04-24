@@ -17,6 +17,13 @@ export interface DetectionResult {
 
 export type BlinkState = 'none' | 'left' | 'right' | 'both'
 
+export interface BlinkCounts {
+  left: number
+  right: number
+  both: number
+  total: number
+}
+
 export interface FaceInsights {
   blink: BlinkState
   leftEyeOpen: number

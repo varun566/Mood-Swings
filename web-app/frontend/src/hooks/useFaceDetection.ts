@@ -11,7 +11,7 @@ import {
   ALL_EMOTIONS,
 } from '../constants'
 import type { EmotionKey } from '../constants'
-import type { DetectionResult, TimelinePoint, HistoryEntry, AppSettings, FaceInsights, BlinkState } from '../types'
+import type { DetectionResult, TimelinePoint, HistoryEntry, AppSettings, FaceInsights, BlinkState, BlinkCounts } from '../types'
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`
@@ -108,6 +108,10 @@ interface FaceDetectionState {
   fps: number
   latency: number
   detectionCadenceMs: number
+  blinkCounts: BlinkCounts
+  blinkRatePerMin: number
+  drowsinessScore: number
+  isDrowsy: boolean
   startDetection: () => void
   stopDetection: () => void
   resetSession: () => void
@@ -134,6 +138,10 @@ export function useFaceDetection(
   const [fps, setFps] = useState(0)
   const [latency, setLatency] = useState(0)
   const [detectionCadenceMs, setDetectionCadenceMs] = useState(DETECTION_INTERVAL_MS)
+  const [blinkCounts, setBlinkCounts] = useState<BlinkCounts>({ left: 0, right: 0, both: 0, total: 0 })
+  const [blinkRatePerMin, setBlinkRatePerMin] = useState(0)
+  const [drowsinessScore, setDrowsinessScore] = useState(0)
+  const [isDrowsy, setIsDrowsy] = useState(false)
 
   const isDetectingRef = useRef(false)
   const rafRef = useRef<number | null>(null)
@@ -148,6 +156,9 @@ export function useFaceDetection(
   const rightEyeBaselineRef = useRef(0.6)
   const blinkStateRef = useRef<BlinkState>('none')
   const blinkHoldUntilRef = useRef(0)
+  const lastBlinkEventStateRef = useRef<BlinkState>('none')
+  const blinkTotalRef = useRef(0)
+  const drowsinessEmaRef = useRef(0)
   const latencyEmaRef = useRef(DETECTION_INTERVAL_MS)
   const detectionIntervalRef = useRef(DETECTION_INTERVAL_MS)
   const settingsRef = useRef(settings)
@@ -248,6 +259,10 @@ export function useFaceDetection(
     if (!result) {
       setFaceDetected(false)
       setLatestResult(null)
+      lastBlinkEventStateRef.current = 'none'
+      drowsinessEmaRef.current = drowsinessEmaRef.current * 0.9
+      setDrowsinessScore(drowsinessEmaRef.current)
+      setIsDrowsy(drowsinessEmaRef.current >= 0.58)
       flushActiveEmotionToHistory(Date.now())
       return
     }
@@ -307,6 +322,25 @@ export function useFaceDetection(
       },
     }
     setLatestResult(det)
+
+    const eyeClosure = clamp(1 - ((insights.leftEyeOpen + insights.rightEyeOpen) / 2), 0, 1)
+    drowsinessEmaRef.current = (drowsinessEmaRef.current * 0.9) + (eyeClosure * 0.1)
+    setDrowsinessScore(drowsinessEmaRef.current)
+    setIsDrowsy(drowsinessEmaRef.current >= 0.58)
+
+    if (blinkState !== 'none' && lastBlinkEventStateRef.current === 'none') {
+      blinkTotalRef.current += 1
+      setBlinkCounts((prev) => ({
+        ...prev,
+        [blinkState]: prev[blinkState] + 1,
+        total: prev.total + 1,
+      }))
+      if (sessionStartRef.current) {
+        const elapsedMin = Math.max((now - sessionStartRef.current) / 60000, 1 / 60)
+        setBlinkRatePerMin(blinkTotalRef.current / elapsedMin)
+      }
+    }
+    lastBlinkEventStateRef.current = blinkState
 
     if (topConfidence < s.minConfidence) {
       flushActiveEmotionToHistory(now)
@@ -383,6 +417,13 @@ export function useFaceDetection(
     rightEyeBaselineRef.current = 0.6
     blinkStateRef.current = 'none'
     blinkHoldUntilRef.current = 0
+    lastBlinkEventStateRef.current = 'none'
+    blinkTotalRef.current = 0
+    drowsinessEmaRef.current = 0
+    setBlinkCounts({ left: 0, right: 0, both: 0, total: 0 })
+    setBlinkRatePerMin(0)
+    setDrowsinessScore(0)
+    setIsDrowsy(false)
     frameCountRef.current = 0
     lastEmotionRef.current = null
     lastEmotionChangeRef.current = now
@@ -434,6 +475,13 @@ export function useFaceDetection(
     rightEyeBaselineRef.current = 0.6
     blinkStateRef.current = 'none'
     blinkHoldUntilRef.current = 0
+    lastBlinkEventStateRef.current = 'none'
+    blinkTotalRef.current = 0
+    drowsinessEmaRef.current = 0
+    setBlinkCounts({ left: 0, right: 0, both: 0, total: 0 })
+    setBlinkRatePerMin(0)
+    setDrowsinessScore(0)
+    setIsDrowsy(false)
   }, [])
 
   // Cleanup on unmount
@@ -462,6 +510,10 @@ export function useFaceDetection(
     fps,
     latency,
     detectionCadenceMs,
+    blinkCounts,
+    blinkRatePerMin,
+    drowsinessScore,
+    isDrowsy,
     startDetection,
     stopDetection,
     resetSession,

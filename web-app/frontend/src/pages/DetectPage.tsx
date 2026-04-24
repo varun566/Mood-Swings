@@ -26,6 +26,8 @@ export function DetectPage() {
     fps,
     latency,
     sessionWarning,
+    drowsinessScore,
+    isDrowsy,
     startDetection,
     stopDetection,
   } = useDetection()
@@ -99,6 +101,12 @@ export function DetectPage() {
             </div>
           )}
 
+          {isDetecting && isDrowsy && (
+            <div className="mt-3 px-4 py-2.5 rounded-[8px] bg-amber-500/10 border border-amber-500/40 text-amber-300 text-[13px] leading-[1.5]">
+              High drowsiness detected ({Math.round(drowsinessScore * 100)}%). Consider taking a short break.
+            </div>
+          )}
+
           <EmotionDisplay
             result={latestResult}
             faceDetected={faceDetected}
@@ -115,7 +123,17 @@ export function DetectPage() {
 }
 
 function MiniAnalytics() {
-  const { totalDetections, sessionStart, sessionEnd, emotionCounts, isDetecting, detectionCadenceMs } = useDetection()
+  const {
+    totalDetections,
+    sessionStart,
+    sessionEnd,
+    emotionCounts,
+    isDetecting,
+    detectionCadenceMs,
+    blinkRatePerMin,
+    isDrowsy,
+    drowsinessScore,
+  } = useDetection()
 
   // Tick every second while detecting so the timer updates live
   const [, setTick] = useState(0)
@@ -165,6 +183,21 @@ function MiniAnalytics() {
           <div className="text-[11px] text-text-muted mb-1">Inference cadence</div>
           <div className="text-[16px] font-semibold font-mono tracking-tight text-text-secondary">
             {detectionCadenceMs}ms
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <div className="text-[11px] text-text-muted mb-1">Blink rate</div>
+            <div className="text-[16px] font-semibold font-mono tracking-tight text-text-secondary">
+              {blinkRatePerMin.toFixed(1)}/min
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-text-muted mb-1">Drowsiness</div>
+            <div className={`text-[16px] font-semibold font-mono tracking-tight ${isDrowsy ? 'text-amber-400' : 'text-text-secondary'}`}>
+              {Math.round(drowsinessScore * 100)}%
+            </div>
           </div>
         </div>
 

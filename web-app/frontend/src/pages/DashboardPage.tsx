@@ -9,6 +9,10 @@ export function DashboardPage() {
     emotionCounts,
     timelineData,
     isDetecting,
+    blinkCounts,
+    blinkRatePerMin,
+    drowsinessScore,
+    isDrowsy,
     resetSession,
   } = useDetection()
 
@@ -40,6 +44,10 @@ export function DashboardPage() {
         emotionCounts={emotionCounts}
         timelineData={timelineData}
         isDetecting={isDetecting}
+        blinkCounts={blinkCounts}
+        blinkRatePerMin={blinkRatePerMin}
+        drowsinessScore={drowsinessScore}
+        isDrowsy={isDrowsy}
       />
     </div>
   )
