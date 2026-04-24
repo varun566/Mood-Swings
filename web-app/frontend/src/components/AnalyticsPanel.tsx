@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { Line, Doughnut } from 'react-chartjs-2'
 import type { ChartData, ChartOptions } from 'chart.js'
+import { Download } from 'lucide-react'
 import {
   ALL_EMOTIONS,
   EMOTION_LABELS,
@@ -29,6 +30,16 @@ function formatTime(ms: number): string {
   return `${min}:${sec}`
 }
 
+function downloadTextFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 const card = 'bg-surface border border-border-subtle rounded-[12px] p-5'
 
 export function AnalyticsPanel({
@@ -54,12 +65,29 @@ export function AnalyticsPanel({
     ? (isDetecting ? Date.now() : (sessionEnd ?? sessionStart)) - sessionStart
     : 0
 
-  const dominant = useMemo(() => {
+  const dominantData = useMemo(() => {
     const entries = Object.entries(emotionCounts).filter(([, v]) => v > 0)
-    if (entries.length === 0) return null
+    const total = entries.reduce((sum, [, count]) => sum + count, 0)
+    if (entries.length === 0 || total === 0) return null
     entries.sort((a, b) => b[1] - a[1])
-    return entries[0][0]
+    const [emotion, count] = entries[0]
+    return {
+      emotion,
+      count,
+      percent: (count / total) * 100,
+    }
   }, [emotionCounts])
+
+  const avgConfidence = useMemo(() => {
+    if (timelineData.length === 0) return 0
+    const sum = timelineData.reduce((acc, point) => acc + point.confidence, 0)
+    return sum / timelineData.length
+  }, [timelineData])
+
+  const peakConfidence = useMemo(() => {
+    if (timelineData.length === 0) return 0
+    return Math.max(...timelineData.map((point) => point.confidence))
+  }, [timelineData])
 
   const timelineChartData: ChartData<'line'> = useMemo(() => {
     const recent = timelineData.slice(-60)
@@ -71,13 +99,34 @@ export function AnalyticsPanel({
         label: EMOTION_LABELS[e],
         data: recent.map((d) => (d.emotion === e ? d.confidence : 0)),
         borderColor: EMOTION_COLORS[e],
-        borderWidth: e === dominant ? 2.5 : 1.5,
+        borderWidth: e === dominantData?.emotion ? 2.5 : 1.5,
         pointRadius: 0,
         tension: 0.3,
         fill: false,
       })),
     }
-  }, [timelineData, dominant])
+  }, [timelineData, dominantData?.emotion])
+
+  const confidenceTrendData: ChartData<'line'> = useMemo(() => {
+    const recent = timelineData.slice(-60)
+    return {
+      labels: recent.map((d) =>
+        new Date(d.time).toLocaleTimeString([], { minute: '2-digit', second: '2-digit' })
+      ),
+      datasets: [
+        {
+          label: 'Top confidence',
+          data: recent.map((d) => Math.round(d.confidence * 100)),
+          borderColor: '#38bdf8',
+          backgroundColor: 'rgba(56, 189, 248, 0.15)',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.35,
+          fill: true,
+        },
+      ],
+    }
+  }, [timelineData])
 
   const timelineOptions: ChartOptions<'line'> = useMemo(
     () => ({
@@ -120,6 +169,48 @@ export function AnalyticsPanel({
     [settings.darkMode]
   )
 
+  const confidenceTrendOptions: ChartOptions<'line'> = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: getCssVar('--color-chart-tooltip-bg'),
+          titleColor: getCssVar('--color-text-primary'),
+          bodyColor: getCssVar('--color-text-secondary'),
+          borderColor: getCssVar('--color-chart-tooltip-border'),
+          borderWidth: 1,
+          bodyFont: { family: '"JetBrains Mono"', size: 11 },
+          padding: 10,
+          callbacks: {
+            label: (ctx) => ` ${ctx.parsed.y}%`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { color: getCssVar('--color-chart-grid') },
+          ticks: { color: getCssVar('--color-chart-tick'), font: { family: '"JetBrains Mono"', size: 10 }, maxTicksLimit: 6 },
+        },
+        y: {
+          min: 0,
+          max: 100,
+          grid: { color: getCssVar('--color-chart-grid') },
+          ticks: {
+            color: getCssVar('--color-chart-tick'),
+            font: { family: '"JetBrains Mono"', size: 10 },
+            callback: (v) => `${v}%`,
+            stepSize: 20,
+          },
+        },
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings.darkMode]
+  )
+
   const donutData: ChartData<'doughnut'> = useMemo(() => {
     const counts = ALL_EMOTIONS.map((e) => emotionCounts[e] || 0)
     return {
@@ -134,7 +225,7 @@ export function AnalyticsPanel({
         },
       ],
     }
-  }, [emotionCounts, dominant])
+  }, [emotionCounts])
 
   const donutOptions: ChartOptions<'doughnut'> = useMemo(
     () => ({
@@ -169,6 +260,27 @@ export function AnalyticsPanel({
   )
 
   const maxCount = Math.max(...Object.values(emotionCounts), 1)
+  const summaryText = useMemo(() => {
+    const dominantLabel = dominantData ? EMOTION_LABELS[dominantData.emotion as keyof typeof EMOTION_LABELS] : 'N/A'
+    const sessionDate = sessionStart ? new Date(sessionStart).toLocaleString() : 'N/A'
+    return [
+      'Mood Swings - Session Summary',
+      `Generated: ${new Date().toLocaleString()}`,
+      `Session start: ${sessionDate}`,
+      `Duration: ${formatTime(elapsed)}`,
+      `Detections: ${totalDetections}`,
+      `Dominant emotion: ${dominantLabel}${dominantData ? ` (${dominantData.percent.toFixed(1)}%)` : ''}`,
+      `Average confidence: ${Math.round(avgConfidence * 100)}%`,
+      `Peak confidence: ${Math.round(peakConfidence * 100)}%`,
+      '',
+      'Emotion breakdown:',
+      ...ALL_EMOTIONS.map((emotion) => {
+        const count = emotionCounts[emotion] || 0
+        const percent = totalDetections > 0 ? ((count / totalDetections) * 100).toFixed(1) : '0.0'
+        return `- ${EMOTION_LABELS[emotion]}: ${count} (${percent}%)`
+      }),
+    ].join('\n')
+  }, [avgConfidence, dominantData, elapsed, emotionCounts, peakConfidence, sessionStart, totalDetections])
 
   return (
     <div className="flex flex-col gap-4">
@@ -201,28 +313,74 @@ export function AnalyticsPanel({
             Dominant Emotion
           </span>
           <div className="text-[28px] font-semibold mt-2 capitalize text-accent">
-            {dominant ? EMOTION_LABELS[dominant as keyof typeof EMOTION_LABELS] : '—'}
+            {dominantData ? EMOTION_LABELS[dominantData.emotion as keyof typeof EMOTION_LABELS] : '—'}
           </div>
-        </div>
-      </div>
-
-      {/* Row 2: Timeline */}
-      <div className={card}>
-        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
-          Emotion Timeline
-        </span>
-        <div className="relative w-full h-[200px] mt-4">
-          {timelineData.length > 1 ? (
-            <Line data={timelineChartData} options={timelineOptions} />
-          ) : (
-            <div className="h-full flex items-center justify-center text-text-muted text-[13px] font-mono">
-              Collecting data...
+          {dominantData && (
+            <div className="text-[12px] text-text-secondary font-mono mt-1">
+              {dominantData.percent.toFixed(1)}% of detections
             </div>
           )}
         </div>
       </div>
 
-      {/* Row 3: Donut + Table */}
+      {/* Row 2: Timeline + confidence trend */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Emotion Timeline
+          </span>
+          <div className="relative w-full h-[200px] mt-4">
+            {timelineData.length > 1 ? (
+              <Line data={timelineChartData} options={timelineOptions} />
+            ) : (
+              <div className="h-full flex items-center justify-center text-text-muted text-[13px] font-mono">
+                Collecting data...
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className={card}>
+          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+            Confidence Trend
+          </span>
+          <div className="relative w-full h-[200px] mt-4">
+            {timelineData.length > 1 ? (
+              <Line data={confidenceTrendData} options={confidenceTrendOptions} />
+            ) : (
+              <div className="h-full flex items-center justify-center text-text-muted text-[13px] font-mono">
+                Collecting confidence data...
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 3: Summary card */}
+      <div className={card}>
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+              Session Summary Card
+            </span>
+            <div className="mt-2 text-[20px] font-semibold text-text-primary">
+              {dominantData ? EMOTION_LABELS[dominantData.emotion as keyof typeof EMOTION_LABELS] : 'No dominant emotion yet'}
+            </div>
+            <div className="mt-1 text-[13px] text-text-secondary font-mono">
+              Avg confidence {Math.round(avgConfidence * 100)}% • Peak {Math.round(peakConfidence * 100)}%
+            </div>
+          </div>
+          <button
+            onClick={() => downloadTextFile(`mood-swings-summary-${new Date().toISOString().slice(0, 10)}.txt`, summaryText)}
+            className="inline-flex items-center gap-1.5 px-[10px] py-[6px] text-[12px] font-medium rounded-[6px] cursor-pointer transition-colors duration-150 bg-accent/10 border border-accent/30 text-accent hover:bg-accent/20"
+          >
+            <Download className="w-3 h-3" />
+            Download Summary
+          </button>
+        </div>
+      </div>
+
+      {/* Row 4: Donut + Table */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Session distribution */}
         <div className={card}>
@@ -254,12 +412,16 @@ export function AnalyticsPanel({
                 <th className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted text-right py-2 border-b border-border-subtle">
                   Count
                 </th>
+                <th className="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted text-right py-2 border-b border-border-subtle">
+                  Share
+                </th>
               </tr>
             </thead>
             <tbody>
               {ALL_EMOTIONS.map((e) => {
                 const count = emotionCounts[e] || 0
                 const barWidth = Math.round((count / maxCount) * 60)
+                const share = totalDetections > 0 ? (count / totalDetections) * 100 : 0
                 return (
                   <tr key={e}>
                     <td className="py-2 text-[13px] capitalize border-b border-border-subtle text-text-secondary">
@@ -271,6 +433,9 @@ export function AnalyticsPanel({
                         className="inline-block h-[3px] rounded-[1px] align-middle ml-2 transition-[width] duration-300 ease-out"
                         style={{ width: `${barWidth}px`, backgroundColor: EMOTION_COLORS[e] }}
                       />
+                    </td>
+                    <td className="py-2 text-[12px] font-mono text-text-muted text-right border-b border-border-subtle">
+                      {share.toFixed(1)}%
                     </td>
                   </tr>
                 )

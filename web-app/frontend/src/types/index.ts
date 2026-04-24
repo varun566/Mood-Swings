@@ -12,6 +12,19 @@ export interface DetectionResult {
   confidence: number
   expressions: Record<EmotionKey, number>
   faceBox: FaceBox
+  insights: FaceInsights
+}
+
+export type BlinkState = 'none' | 'left' | 'right' | 'both'
+
+export interface FaceInsights {
+  blink: BlinkState
+  leftEyeOpen: number
+  rightEyeOpen: number
+  mouthOpen: number
+  smileScore: number
+  browRaise: number
+  headTiltDeg: number
 }
 
 export interface TimelinePoint {
@@ -31,6 +44,9 @@ export interface HistoryEntry {
 export interface AppSettings {
   sensitivity: number      // 0=low, 1=medium, 2=high
   modelType: 'fast' | 'accurate'
+  minConfidence: number    // 0..1
+  adaptiveFrameRate: boolean
+  detectionIntervalMs: number
   showBoundingBox: boolean
   showHud: boolean
   darkMode: boolean

@@ -21,6 +21,7 @@ interface DetectionContextValue {
   sessionWarning: string | null
   fps: number
   latency: number
+  detectionCadenceMs: number
   startDetection: () => void
   stopDetection: () => void
   resetSession: () => void

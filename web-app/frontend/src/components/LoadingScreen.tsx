@@ -8,7 +8,7 @@ export function LoadingScreen({ progress, message, error }: LoadingScreenProps) 
   return (
     <div className="fixed inset-0 bg-base flex flex-col items-center justify-center z-[200]">
       <div className="flex items-center gap-2.5 mb-12">
-        {/* FacePulse scan logo */}
+        {/* Mood Swings scan logo */}
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className="text-accent" aria-hidden="true">
           <path d="M2 6 L2 2 L6 2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M18 2 L22 2 L22 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -18,7 +18,7 @@ export function LoadingScreen({ progress, message, error }: LoadingScreenProps) 
           <circle cx="15" cy="10" r="1.2" fill="currentColor" />
           <path d="M9.5 14.5 Q12 16.5 14.5 14.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" fill="none" />
         </svg>
-        <span className="text-xl font-semibold text-text-primary">FacePulse</span>
+        <span className="text-xl font-semibold text-text-primary">Mood Swings</span>
       </div>
 
       <p className="font-mono text-[13px] text-text-secondary mb-4">

@@ -2,6 +2,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import {
   MODEL_URL,
   DETECTION_INTERVAL_MS,
+  DETECTION_INTERVAL_MIN_MS,
+  DETECTION_INTERVAL_MAX_MS,
   TIMELINE_SAMPLE_MS,
   MAX_TIMELINE_POINTS,
   SENSITIVITY_MAP,
@@ -9,7 +11,7 @@ import {
   ALL_EMOTIONS,
 } from '../constants'
 import type { EmotionKey } from '../constants'
-import type { DetectionResult, TimelinePoint, HistoryEntry, AppSettings } from '../types'
+import type { DetectionResult, TimelinePoint, HistoryEntry, AppSettings, FaceInsights, BlinkState } from '../types'
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`
@@ -22,6 +24,71 @@ function formatDuration(ms: number): string {
 
 const SESSION_WARN_MS = 5 * 60 * 1000   // 5 minutes
 const SESSION_MAX_MS  = 10 * 60 * 1000  // 10 minutes
+const LATENCY_EMA_ALPHA = 0.2
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
+function distance(a: faceapi.Point, b: faceapi.Point): number {
+  const dx = a.x - b.x
+  const dy = a.y - b.y
+  return Math.hypot(dx, dy)
+}
+
+function eyeAspectRatio(eye: faceapi.Point[]): number {
+  if (eye.length < 6) return 0
+  const verticalA = distance(eye[1], eye[5])
+  const verticalB = distance(eye[2], eye[4])
+  const horizontal = distance(eye[0], eye[3]) || 1
+  return (verticalA + verticalB) / (2 * horizontal)
+}
+
+function buildInsights(
+  landmarks: faceapi.FaceLandmarks68,
+  expressions: Record<EmotionKey, number>
+): FaceInsights {
+  const leftEye = landmarks.getLeftEye()
+  const rightEye = landmarks.getRightEye()
+  const mouth = landmarks.getMouth()
+  const leftBrow = landmarks.getLeftEyeBrow()
+  const rightBrow = landmarks.getRightEyeBrow()
+  const nose = landmarks.getNose()
+
+  const leftEyeAR = eyeAspectRatio(leftEye)
+  const rightEyeAR = eyeAspectRatio(rightEye)
+  const leftOpen = clamp((leftEyeAR - 0.12) / 0.2, 0, 1)
+  const rightOpen = clamp((rightEyeAR - 0.12) / 0.2, 0, 1)
+
+  const upperLip = mouth[13] ?? mouth[3]
+  const lowerLip = mouth[19] ?? mouth[9]
+  const leftMouth = mouth[0]
+  const rightMouth = mouth[6]
+  const mouthOpenRaw = upperLip && lowerLip ? distance(upperLip, lowerLip) : 0
+  const mouthWidth = leftMouth && rightMouth ? distance(leftMouth, rightMouth) : 1
+  const mouthOpen = clamp(mouthOpenRaw / (mouthWidth * 0.45), 0, 1)
+
+  const browCenter = {
+    x: ((leftBrow[2]?.x ?? 0) + (rightBrow[2]?.x ?? 0)) / 2,
+    y: ((leftBrow[2]?.y ?? 0) + (rightBrow[2]?.y ?? 0)) / 2,
+  }
+  const noseBridge = nose[0] ?? { x: 0, y: 0 }
+  const browRaise = clamp((noseBridge.y - browCenter.y) / 24, 0, 1)
+
+  const eyeMidY = ((leftEye[0]?.y ?? 0) + (rightEye[3]?.y ?? 0)) / 2
+  const tiltRad = Math.atan2((rightEye[3]?.y ?? eyeMidY) - (leftEye[0]?.y ?? eyeMidY), (rightEye[3]?.x ?? 1) - (leftEye[0]?.x ?? 0))
+  const headTiltDeg = clamp((tiltRad * 180) / Math.PI, -30, 30)
+
+  return {
+    blink: 'none',
+    leftEyeOpen: leftOpen,
+    rightEyeOpen: rightOpen,
+    mouthOpen,
+    smileScore: expressions.happy ?? 0,
+    browRaise,
+    headTiltDeg,
+  }
+}
 
 interface FaceDetectionState {
   modelsLoaded: boolean
@@ -40,6 +107,7 @@ interface FaceDetectionState {
   sessionWarning: string | null
   fps: number
   latency: number
+  detectionCadenceMs: number
   startDetection: () => void
   stopDetection: () => void
   resetSession: () => void
@@ -65,6 +133,7 @@ export function useFaceDetection(
   const [sessionWarning, setSessionWarning] = useState<string | null>(null)
   const [fps, setFps] = useState(0)
   const [latency, setLatency] = useState(0)
+  const [detectionCadenceMs, setDetectionCadenceMs] = useState(DETECTION_INTERVAL_MS)
 
   const isDetectingRef = useRef(false)
   const rafRef = useRef<number | null>(null)
@@ -75,6 +144,12 @@ export function useFaceDetection(
   const lastEmotionRef = useRef<string | null>(null)
   const lastEmotionChangeRef = useRef(0)
   const lastConfidenceRef = useRef(0)
+  const leftEyeBaselineRef = useRef(0.6)
+  const rightEyeBaselineRef = useRef(0.6)
+  const blinkStateRef = useRef<BlinkState>('none')
+  const blinkHoldUntilRef = useRef(0)
+  const latencyEmaRef = useRef(DETECTION_INTERVAL_MS)
+  const detectionIntervalRef = useRef(DETECTION_INTERVAL_MS)
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const sessionStartRef = useRef<number | null>(null)
@@ -128,6 +203,20 @@ export function useFaceDetection(
     return () => { cancelled = true }
   }, [waitForFaceApi])
 
+  const flushActiveEmotionToHistory = useCallback((now: number) => {
+    if (!lastEmotionRef.current) return
+    const duration = now - lastEmotionChangeRef.current
+    const entry: HistoryEntry = {
+      timestamp: new Date(lastEmotionChangeRef.current).toLocaleTimeString(),
+      emotion: lastEmotionRef.current as EmotionKey,
+      confidence: Math.round(lastConfidenceRef.current * 100),
+      duration: formatDuration(duration),
+      durationMs: duration,
+    }
+    setHistoryLog((prev) => [entry, ...prev])
+    lastEmotionRef.current = null
+  }, [])
+
   const runDetection = useCallback(async () => {
     const video = videoRef.current
     if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth) return
@@ -139,31 +228,92 @@ export function useFaceDetection(
     })
 
     const t0 = performance.now()
-    const result = await faceapi.detectSingleFace(video, opts).withFaceExpressions()
+    const result = await faceapi.detectSingleFace(video, opts).withFaceLandmarks().withFaceExpressions()
     const lat = Math.round(performance.now() - t0)
     setLatency(lat)
+    latencyEmaRef.current = (latencyEmaRef.current * (1 - LATENCY_EMA_ALPHA)) + (lat * LATENCY_EMA_ALPHA)
+
+    if (s.adaptiveFrameRate) {
+      const adaptiveInterval = Math.round(Math.max(
+        DETECTION_INTERVAL_MIN_MS,
+        Math.min(DETECTION_INTERVAL_MAX_MS, latencyEmaRef.current * 1.35)
+      ))
+      detectionIntervalRef.current = adaptiveInterval
+      setDetectionCadenceMs(adaptiveInterval)
+    } else {
+      detectionIntervalRef.current = s.detectionIntervalMs
+      setDetectionCadenceMs(s.detectionIntervalMs)
+    }
 
     if (!result) {
       setFaceDetected(false)
       setLatestResult(null)
+      flushActiveEmotionToHistory(Date.now())
       return
     }
 
     setFaceDetected(true)
-    setTotalDetections((prev) => prev + 1)
 
     const expressions = result.expressions
     const sorted = Object.entries(expressions).sort((a, b) => b[1] - a[1])
     const topEmotion = sorted[0][0] as EmotionKey
     const topConfidence = sorted[0][1]
 
+    const landmarksResult = result as typeof result & { landmarks?: faceapi.FaceLandmarks68 }
+    const insights = landmarksResult.landmarks
+      ? buildInsights(landmarksResult.landmarks, expressions as Record<EmotionKey, number>)
+      : {
+          blink: 'none' as BlinkState,
+          leftEyeOpen: 0,
+          rightEyeOpen: 0,
+          mouthOpen: 0,
+          smileScore: expressions.happy ?? 0,
+          browRaise: 0,
+          headTiltDeg: 0,
+        }
+
+    const now = Date.now()
+    if (insights.leftEyeOpen > 0.35) {
+      leftEyeBaselineRef.current = (leftEyeBaselineRef.current * 0.92) + (insights.leftEyeOpen * 0.08)
+    }
+    if (insights.rightEyeOpen > 0.35) {
+      rightEyeBaselineRef.current = (rightEyeBaselineRef.current * 0.92) + (insights.rightEyeOpen * 0.08)
+    }
+
+    const leftClosed = insights.leftEyeOpen < Math.max(0.12, leftEyeBaselineRef.current * 0.5)
+    const rightClosed = insights.rightEyeOpen < Math.max(0.12, rightEyeBaselineRef.current * 0.5)
+    let blinkState: BlinkState = 'none'
+    if (leftClosed && rightClosed) blinkState = 'both'
+    else if (leftClosed) blinkState = 'left'
+    else if (rightClosed) blinkState = 'right'
+
+    if (blinkState !== 'none') {
+      blinkStateRef.current = blinkState
+      blinkHoldUntilRef.current = now + 240
+    } else if (now < blinkHoldUntilRef.current) {
+      blinkState = blinkStateRef.current
+    } else {
+      blinkStateRef.current = 'none'
+    }
+
     const det: DetectionResult = {
       emotion: topEmotion,
       confidence: topConfidence,
       expressions: expressions as Record<EmotionKey, number>,
       faceBox: result.detection.box,
+      insights: {
+        ...insights,
+        blink: blinkState,
+      },
     }
     setLatestResult(det)
+
+    if (topConfidence < s.minConfidence) {
+      flushActiveEmotionToHistory(now)
+      return
+    }
+
+    setTotalDetections((prev) => prev + 1)
 
     // Update emotion counts
     setEmotionCounts((prev) => ({
@@ -172,7 +322,6 @@ export function useFaceDetection(
     }))
 
     // Timeline sampling
-    const now = Date.now()
     if (now - lastTimelineSampleRef.current >= TIMELINE_SAMPLE_MS) {
       lastTimelineSampleRef.current = now
       setTimelineData((prev) => [
@@ -183,22 +332,12 @@ export function useFaceDetection(
 
     // History log (on emotion change)
     if (topEmotion !== lastEmotionRef.current) {
-      if (lastEmotionRef.current !== null) {
-        const duration = now - lastEmotionChangeRef.current
-        const entry: HistoryEntry = {
-          timestamp: new Date(lastEmotionChangeRef.current).toLocaleTimeString(),
-          emotion: lastEmotionRef.current as EmotionKey,
-          confidence: Math.round(lastConfidenceRef.current * 100),
-          duration: formatDuration(duration),
-          durationMs: duration,
-        }
-        setHistoryLog((prev) => [entry, ...prev])
-      }
+      flushActiveEmotionToHistory(now)
       lastEmotionRef.current = topEmotion
       lastEmotionChangeRef.current = now
     }
     lastConfidenceRef.current = topConfidence
-  }, [videoRef])
+  }, [flushActiveEmotionToHistory, videoRef])
 
   const detectLoop = useCallback(() => {
     rafRef.current = requestAnimationFrame(async () => {
@@ -215,7 +354,7 @@ export function useFaceDetection(
       }
 
       // Throttled detection
-      if (now - lastDetectionRef.current >= DETECTION_INTERVAL_MS) {
+      if (now - lastDetectionRef.current >= detectionIntervalRef.current) {
         lastDetectionRef.current = now
         await runDetection()
       }
@@ -235,6 +374,15 @@ export function useFaceDetection(
     setSessionEnd(null)
     setSessionWarning(null)
     lastFpsTimeRef.current = performance.now()
+    detectionIntervalRef.current = settingsRef.current.adaptiveFrameRate
+      ? DETECTION_INTERVAL_MS
+      : settingsRef.current.detectionIntervalMs
+    setDetectionCadenceMs(detectionIntervalRef.current)
+    latencyEmaRef.current = DETECTION_INTERVAL_MS
+    leftEyeBaselineRef.current = 0.6
+    rightEyeBaselineRef.current = 0.6
+    blinkStateRef.current = 'none'
+    blinkHoldUntilRef.current = 0
     frameCountRef.current = 0
     lastEmotionRef.current = null
     lastEmotionChangeRef.current = now
@@ -247,20 +395,8 @@ export function useFaceDetection(
     setIsDetecting(false)
     setSessionEnd(Date.now())
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    // Flush last emotion to history
-    if (lastEmotionRef.current) {
-      const now = Date.now()
-      const duration = now - lastEmotionChangeRef.current
-      const entry: HistoryEntry = {
-        timestamp: new Date(lastEmotionChangeRef.current).toLocaleTimeString(),
-        emotion: lastEmotionRef.current as EmotionKey,
-        confidence: Math.round(lastConfidenceRef.current * 100),
-        duration: formatDuration(duration),
-        durationMs: duration,
-      }
-      setHistoryLog((prev) => [entry, ...prev])
-    }
-  }, [])
+    flushActiveEmotionToHistory(Date.now())
+  }, [flushActiveEmotionToHistory])
 
   // Session timeout — checked via interval to avoid stale closure in rAF loop
   useEffect(() => {
@@ -290,9 +426,14 @@ export function useFaceDetection(
     setSessionWarning(null)
     setLatestResult(null)
     setFaceDetected(false)
+    setDetectionCadenceMs(DETECTION_INTERVAL_MS)
     sessionStartRef.current = null
     warnFiredRef.current = false
     lastEmotionRef.current = null
+    leftEyeBaselineRef.current = 0.6
+    rightEyeBaselineRef.current = 0.6
+    blinkStateRef.current = 'none'
+    blinkHoldUntilRef.current = 0
   }, [])
 
   // Cleanup on unmount
@@ -320,6 +461,7 @@ export function useFaceDetection(
     sessionWarning,
     fps,
     latency,
+    detectionCadenceMs,
     startDetection,
     stopDetection,
     resetSession,

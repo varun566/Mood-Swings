@@ -26,9 +26,12 @@ export const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models
 
 // Detection
 export const DETECTION_INTERVAL_MS = 150
+export const DETECTION_INTERVAL_MIN_MS = 80
+export const DETECTION_INTERVAL_MAX_MS = 450
 export const TIMELINE_SAMPLE_MS = 1000
 export const MAX_TIMELINE_POINTS = 60
 export const MAX_HISTORY_ENTRIES = 200
+export const DEFAULT_MIN_CONFIDENCE = 0.35
 
 // Sensitivity → face detection score threshold
 export const SENSITIVITY_MAP: Record<number, number> = {

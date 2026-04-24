@@ -93,7 +93,7 @@ export function AppLayout() {
             <Link to="/" className="flex items-center gap-2 px-2 py-2 mb-4 min-w-0">
               <Logo size={20} showText={false} className="flex-shrink-0" />
               <span className="text-[13px] font-semibold whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-text-primary">
-                FacePulse
+                Mood Swings
               </span>
             </Link>
 

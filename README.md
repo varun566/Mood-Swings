@@ -1,8 +1,8 @@
-# Emotion Detection with Neural Networks & CNNs
+# Mood Swings — Emotion Detection with Neural Networks & CNNs
 
 A deep learning project that detects **5 human emotions** from facial images using progressively more advanced neural network architectures — from a basic MLP all the way to transfer learning with VGG16.
 
-**[Live Demo](https://face-pulse.netlify.app/)** — try it with your webcam!
+**[Mood Swings Live Demo](https://face-pulse.netlify.app/)** — try it with your webcam!
 
 ## Emotions Detected
 Angry · Fear · Happy · Sad · Surprise

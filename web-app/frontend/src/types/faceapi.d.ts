@@ -38,7 +38,30 @@ declare namespace faceapi {
     expressions: FaceExpressions
   }
 
+  interface Point {
+    x: number
+    y: number
+  }
+
+  interface FaceLandmarks68 {
+    positions: Point[]
+    getLeftEye(): Point[]
+    getRightEye(): Point[]
+    getLeftEyeBrow(): Point[]
+    getRightEyeBrow(): Point[]
+    getNose(): Point[]
+    getMouth(): Point[]
+    getJawOutline(): Point[]
+  }
+
+  interface WithFaceLandmarks<T = unknown> {
+    detection: FaceDetection
+    landmarks: FaceLandmarks68
+    expressions: T extends { expressions: infer U } ? U : FaceExpressions
+  }
+
   interface DetectTask {
+    withFaceLandmarks(): DetectTask
     withFaceExpressions(): Promise<WithFaceExpressions | undefined>
   }
 

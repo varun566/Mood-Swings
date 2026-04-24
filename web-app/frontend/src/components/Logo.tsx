@@ -69,7 +69,7 @@ export function Logo({ size = 24, showText = true, className = '' }: LogoProps) 
           className="font-semibold text-text-primary leading-none"
           style={{ fontSize: Math.round(s * 0.6) }}
         >
-          FacePulse
+          Mood Swings
         </span>
       )}
     </div>

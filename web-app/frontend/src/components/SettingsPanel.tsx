@@ -108,6 +108,69 @@ export function SettingsPanel({
             </div>
           </div>
 
+          {/* Confidence threshold */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-text-muted">
+                Confidence Threshold
+              </span>
+              <span className="text-[12px] font-mono text-text-secondary">
+                {Math.round(settings.minConfidence * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.2}
+              max={0.9}
+              step={0.05}
+              value={settings.minConfidence}
+              onChange={(e) => onUpdate({ minConfidence: parseFloat(e.target.value) })}
+              className="w-full h-1 bg-elevated rounded-[2px] appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-accent [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:cursor-pointer"
+            />
+            <p className="text-[12px] text-text-muted">
+              Higher values filter uncertain predictions but may produce fewer detections.
+            </p>
+          </div>
+
+          {/* Performance */}
+          <div className="flex flex-col gap-3">
+            <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-text-muted">
+              Performance
+            </span>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-col">
+                <span className="text-[13px] text-text-primary">Adaptive frame rate</span>
+                <span className="text-[12px] text-text-muted">
+                  Auto-adjust inference cadence based on live model latency.
+                </span>
+              </div>
+              <Toggle
+                checked={settings.adaptiveFrameRate}
+                onChange={(v) => onUpdate({ adaptiveFrameRate: v })}
+              />
+            </div>
+
+            {!settings.adaptiveFrameRate && (
+              <div className="flex flex-col gap-2.5 mt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-text-secondary">Manual interval</span>
+                  <span className="text-[12px] font-mono text-text-secondary">
+                    {settings.detectionIntervalMs}ms
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={80}
+                  max={450}
+                  step={10}
+                  value={settings.detectionIntervalMs}
+                  onChange={(e) => onUpdate({ detectionIntervalMs: parseInt(e.target.value) })}
+                  className="w-full h-1 bg-elevated rounded-[2px] appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-accent [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:cursor-pointer"
+                />
+              </div>
+            )}
+          </div>
+
           {/* Model type */}
           <div className="flex flex-col gap-2.5">
             <span className="text-[12px] font-medium uppercase tracking-[0.08em] text-text-muted">

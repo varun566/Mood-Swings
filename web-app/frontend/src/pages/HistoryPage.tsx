@@ -19,7 +19,7 @@ function exportPDF(
   // Header
   doc.setFontSize(20)
   doc.setTextColor(30, 30, 30)
-  doc.text('FacePulse — Session Report', 14, 22)
+  doc.text('Mood Swings — Session Report', 14, 22)
 
   doc.setFontSize(9)
   doc.setTextColor(120, 120, 120)
@@ -75,7 +75,7 @@ function exportPDF(
     margin: { left: 14, right: 14 },
   })
 
-  doc.save(`facepulse-report-${new Date().toISOString().slice(0, 10)}.pdf`)
+  doc.save(`mood-swings-report-${new Date().toISOString().slice(0, 10)}.pdf`)
 }
 
 function exportCSV(log: ReturnType<typeof useDetection>['historyLog']) {
@@ -86,7 +86,7 @@ function exportCSV(log: ReturnType<typeof useDetection>['historyLog']) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `facepulse-log-${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = `mood-swings-log-${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -98,7 +98,7 @@ function exportJSON(log: ReturnType<typeof useDetection>['historyLog']) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `facepulse-log-${new Date().toISOString().slice(0, 10)}.json`
+  a.download = `mood-swings-log-${new Date().toISOString().slice(0, 10)}.json`
   a.click()
   URL.revokeObjectURL(url)
 }

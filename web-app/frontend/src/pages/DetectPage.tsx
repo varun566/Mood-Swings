@@ -115,7 +115,7 @@ export function DetectPage() {
 }
 
 function MiniAnalytics() {
-  const { totalDetections, sessionStart, sessionEnd, emotionCounts, isDetecting } = useDetection()
+  const { totalDetections, sessionStart, sessionEnd, emotionCounts, isDetecting, detectionCadenceMs } = useDetection()
 
   // Tick every second while detecting so the timer updates live
   const [, setTick] = useState(0)
@@ -158,6 +158,13 @@ function MiniAnalytics() {
             <div className="text-[24px] font-semibold font-mono tracking-tight">
               {totalDetections}
             </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] text-text-muted mb-1">Inference cadence</div>
+          <div className="text-[16px] font-semibold font-mono tracking-tight text-text-secondary">
+            {detectionCadenceMs}ms
           </div>
         </div>
 

@@ -1,9 +1,13 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
 import type { AppSettings } from '@/types'
+import { DEFAULT_MIN_CONFIDENCE, DETECTION_INTERVAL_MS } from '@/constants'
 
 const DEFAULT_SETTINGS: AppSettings = {
   sensitivity: 1,
   modelType: 'fast',
+  minConfidence: DEFAULT_MIN_CONFIDENCE,
+  adaptiveFrameRate: true,
+  detectionIntervalMs: DETECTION_INTERVAL_MS,
   showBoundingBox: true,
   showHud: true,
   darkMode: true,

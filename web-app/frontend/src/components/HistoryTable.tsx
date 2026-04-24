@@ -16,7 +16,7 @@ function exportCSV(log: HistoryEntry[]) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `facepulse-log-${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = `mood-swings-log-${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
 }
